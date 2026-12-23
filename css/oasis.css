@@ -196,14 +196,14 @@ aside li {
   padding: 0.2em 0.2em;
 }
 
-body:has(.wabe) { font-family: Ubuntu, "Ubuntu Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-.wabe p { margin: 0 0 .5em; line-height: 1.5; }
-.wabe .dim { color: #6e7787; }
-.wabe > p a { color: #394867; }
-.wabe .links a { margin-right: 1em; }
-.wabe > p:first-child { margin-bottom: 1.5em; }
-/* the ocean: never narrower than the text, and as large as the screen allows */
-.wabe .stage {
+body:has(.llms) { font-family: Ubuntu, "Ubuntu Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.llms p { margin: 0 0 .5em; line-height: 1.5; }
+.llms .dim { color: #6e7787; }
+.llms .links a { color: #394867; margin-right: 1em; }
+.llms h3 { margin: 2.5em 0 .5em; font-size: 1em; }
+.llms .prompt { margin: 0; font: inherit; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* the stage: never narrower than the text, and as large as the screen allows */
+.llms .stage {
 position: relative;
 aspect-ratio: 16 / 9;
 width: max(100%, min(100vw - 3em, (100vh - 21em) * 16 / 9));
@@ -211,9 +211,7 @@ margin: 1.5em 0 1.5em 50%;
 transform: translateX(-50%);
 background: #000;
 }
-.wabe .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
-pre.wabe { margin: 0 0 2em; font: inherit; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-pre.wabe ~ p { line-height: 1.5; }
+.llms .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
 #post pre[class*='language-'].line-numbers {
   position: relative;
   padding-left: 3.8em;
