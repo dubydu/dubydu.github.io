@@ -195,6 +195,25 @@ aside li {
   background: #f3f3f3;
   padding: 0.2em 0.2em;
 }
+
+body:has(.wabe) { font-family: Ubuntu, "Ubuntu Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wabe p { margin: 0 0 .5em; line-height: 1.5; }
+.wabe .dim { color: #6e7787; }
+.wabe > p a { color: #394867; }
+.wabe .links a { margin-right: 1em; }
+.wabe > p:first-child { margin-bottom: 1.5em; }
+/* the ocean: never narrower than the text, and as large as the screen allows */
+.wabe .stage {
+position: relative;
+aspect-ratio: 16 / 9;
+width: max(100%, min(100vw - 3em, (100vh - 21em) * 16 / 9));
+margin: 1.5em 0 1.5em 50%;
+transform: translateX(-50%);
+background: #000;
+}
+.wabe .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+pre.wabe { margin: 0 0 2em; font: inherit; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.wabe ~ p { line-height: 1.5; }
 #post pre[class*='language-'].line-numbers {
   position: relative;
   padding-left: 3.8em;
