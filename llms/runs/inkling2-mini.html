@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no"/>
+<title>Open Ocean — Interactive 3D</title>
+<style>
+  :root{
+    --panel-bg: rgba(10, 16, 28, 0.45);
+    --panel-border: rgba(255, 255, 255, 0.14);
+    --ink: rgba(255, 255, 255, 0.92);
+    --ink-dim: rgba(255, 255, 255, 0.62);
+    --accent: #7fd4ff;
+  }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html, body{ height:100%; overflow:hidden; background:#05080f; }
+  body{
+    font-family: "Avenir Next", "SF Pro Display", "Segoe UI", Roboto, Inter, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: var(--ink);
+  }
+  #app{ position:fixed; inset:0; }
+  canvas#gl{ position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+  canvas#gl.dragging{ cursor:grabbing; }
+  #vignette{
+    position:absolute; inset:0; pointer-events:none;
+    background: radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 52%, rgba(2,6,14,0.40) 100%);
+  }
+  /* ---- top-left HUD ---- */
+  #hud{
+    position:absolute; top:18px; left:18px; z-index:10; pointer-events:none;
+    padding:14px 18px 15px; min-width:236px;
+    background: var(--panel-bg);
+    border:1px solid var(--panel-border);
+    border-radius:14px;
+    backdrop-filter: blur(14px) saturate(1.35);
+    -webkit-backdrop-filter: blur(14px) saturate(1.35);
+    box-shadow: 0 10px 34px rgba(0,0,0,0.35);
+  }
+  #hud .eyebrow{
+    font-size:10px; letter-spacing:0.32em; text-transform:uppercase;
+    color: var(--ink-dim); font-weight:600; margin-bottom:7px;
+  }
+  #hud h1{
+    font-size:21px; font-weight:650; letter-spacing:0.02em; line-height:1.15;
+    background: linear-gradient(120deg, #ffffff 20%, #a9d8f0 60%, #7fd4ff 100%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    margin-bottom:10px;
+  }
+  .stat-row{ display:flex; align-items:center; gap:10px; margin-top:7px; font-size:13px; }
+  .dot{ width:8px; height:8px; border-radius:50%; flex:0 0 auto; box-shadow:0 0 10px 1px currentColor; transition: background .6s, color .6s; }
+  .stat-row .label{ color:var(--ink-dim); font-size:10px; text-transform:uppercase; letter-spacing:0.16em; width:56px; }
+  .stat-row .value{ font-weight:600; font-variant-numeric:tabular-nums; display:flex; align-items:center; gap:7px; }
+  #windArrow{ display:inline-block; font-size:13px; line-height:1; transform-origin:center; transition: transform .3s ease; filter: drop-shadow(0 0 4px rgba(127,212,255,.45)); }
+  /* ---- bottom hint bar ---- */
+  #hints{
+    position:absolute; left:50%; bottom:18px; transform:translateX(-50%); z-index:10; pointer-events:none;
+    padding:10px 18px; border-radius:12px; max-width:min(94vw, 780px);
+    background: var(--panel-bg); border:1px solid var(--panel-border);
+    backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.32);
+    display:flex; flex-wrap:wrap; justify-content:center; gap:5px 13px;
+    font-size:12px; color:var(--ink-dim); letter-spacing:.02em; white-space:nowrap;
+  }
+  #hints b{ color: var(--ink); font-weight:600; }
+  #hints .sep{ opacity:.45; }
+  kbd{
+    display:inline-block; min-width:20px; text-align:center; padding:2px 5px; margin:0 1px;
+    border-radius:5px; font-size:10px; font-family:inherit; font-weight:700;
+    border:1px solid rgba(255,255,255,.22); border-bottom-width:2px;
+    background:rgba(255,255,255,.10); color:#fff;
+  }
+  /* ---- fps ---- */
+  #fps{
+    position:absolute; right:18px; bottom:18px; z-index:10; pointer-events:none;
+    font-size:11px; font-weight:600; letter-spacing:.06em; color:var(--ink-dim);
+    padding:6px 11px; border-radius:9px; background:rgba(8,12,22,.38); border:1px solid rgba(255,255,255,.10);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    font-variant-numeric: tabular-nums;
+  }
+  #err{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:50;
+    padding:26px 30px; border-radius:14px; background:rgba(12,18,30,.92); border:1px solid rgba(255,255,255,.15);
+    color:#ffd9d9; font-size:15px; line-height:1.6; max-width:min(88vw, 560px); text-align:center; display:none;
+  }
+  @media (max-width: 640px){
+    #hud{ top:12px; left:12px; padding:11px 13px 12px; min-width:0; }
+    #hud h1{ font-size:17px; }
+    #hints{ font-size:10.5px; padding:9px 11px; bottom:12px; gap:4px 8px; white-space:normal; }
+    #fps{ bottom:12px; right:12px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+  <div id="vignette"></div>
+
+  <div id="hud">
+    <div class="eyebrow">Interactive / 3D</div>
+    <h1>Open Ocean</h1>
+    <div class="stat-row"><span class="dot" id="modeDot"></span><span class="label">Mode</span><span class="value" id="modeLabel">Daylight</span></div>
+    <div class="stat-row"><span class="label">Wind</span><span class="value"><span id="windSpeed">15</span>&nbsp;m/s&nbsp;<span id="windArrow">&#x27F6;</span>&nbsp;<span id="windDir">090&deg;</span></span></div>
+  </div>
+
+  <div id="hints">
+    <span><b>Drag</b> — look around</span><span class="sep">&bull;</span>
+    <span><kbd>&uarr;</kbd><kbd>&darr;</kbd> — wind speed</span><span class="sep">&bull;</span>
+    <span><kbd>&larr;</kbd><kbd>&rarr;</kbd> — wind direction</span><span class="sep">&bull;</span>
+    <span><kbd>T</kbd> — time of day</span>
+  </div>
+
+  <div id="fps">60 FPS</div>
+  <div id="err"></div>
+</div>
+
+<script>
+'use strict';
+
+/* ════════════════════════════════════════════════════════════
+   Open Ocean — a fully self-contained 3D ocean. No libraries.
+   ════════════════════════════════════════════════════════════ */
+
+/* ──────────────── deterministic PRNG ──────────────── */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ──────────────── wave table (seeded) ──────────────── */
+function genWaves(seed) {
+  const rand = mulberry32(seed >>> 0);
+  const defs = [
+    { len: 340, amp: 2.30, q: 0.24, spread: 0.05 },
+    { len: 175, amp: 1.12, q: 0.19, spread: 0.16 },
+    { len: 92,  amp: 0.58, q: 0.16, spread: 0.30 },
+    { len: 45,  amp: 0.28, q: 0.12, spread: 0.46 },
+    { len: 21,  amp: 0.095, q: 0.085, spread: 0.72 },
+    { len: 11,  amp: 0.050, q: 0.065, spread: 1.00 },
+    { len: 5.6, amp: 0.028, q: 0.045, spread: 1.35 },
+  ];
+  return defs.map(d => {
+    const len = d.len * (0.85 + rand() * 0.30);
+    const amp = d.amp * (0.80 + rand() * 0.45);
+    const q = d.q * (0.85 + rand() * 0.30);
+    const ang = (rand() * 2 - 1) * d.spread;
+    const k = (Math.PI * 2) / len;
+    return { angle: ang, length: len, amp: amp, q: q, k: k, omega: Math.sqrt(9.81 * k) };
+  });
+}
+
+/* ──────────────── global state ──────────────── */
+const state = {
+  seed: 42,
+  windSpeed: 15,            // m/s
+  windDir: Math.PI / 2,     // rad — wave travel direction (+x at 0)
+  time: 0,
+  autoplay: true,
+  mode: 0,                  // continuous time-of-day: 0=day, 1=sunset, 2=night
+  modeTarget: 0,
+};
+let waves = genWaves(state.seed);
+
+function windScale(v) {
+  return Math.min(Math.max(Math.pow(Math.max(v, 0.5) / 10.0, 1.42), 0.12), 2.35);
+}
+function windAmp(w) { return w.amp * windScale(state.windSpeed); }
+function heightAt(x, z) {
+  const wd = state.windDir;
+  let y = 0;
+  for (let i = 0; i < waves.length; i++) {
+    const w = waves[i];
+    const ang = wd + w.angle;
+    const phi = w.k * (Math.cos(ang) * x + Math.sin(ang) * z) - w.omega * state.time;
+    y += windAmp(w) * Math.sin(phi);
+  }
+  return y;
+}
+
+/* ──────────────── time-of-day keyframes ──────────────── */
+function d(deg) { return deg * Math.PI / 180; }
+function dirFromElAz(elDeg, azDeg) {
+  // az: 0 = ahead (-z), 90 = +x, 180 = behind (+z), 270 = -x
+  const el = d(elDeg), az = d(azDeg);
+  return [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
+}
+const DAY = {
+  sunEl: 30, sunAz: 34, sunIntensity: 1.0,
+  moonEl: 46, moonAz: -38, moonIntensity: 0.0,
+  zenith: [0.135, 0.375, 0.640], horizon: [0.730, 0.860, 0.910],
+  glow: [1.0, 0.84, 0.60],
+  lightColor: [1.0, 0.962, 0.885], lightIntensity: 2.35,
+  seaDeep: [0.014, 0.122, 0.232], seaCrest: [0.075, 0.365, 0.440],
+  cloudShadow: [0.560, 0.640, 0.745], cloudLit: [1.0, 0.995, 0.97],
+  cloudCover: 0.775, cloudAlpha: 0.68,
+  fog: [0.690, 0.805, 0.885],
+  foam: [0.965, 0.985, 1.0],
+  night: 0.0, warmth: 0.0,
+};
+const SUNSET = {
+  sunEl: 6.5, sunAz: 7, sunIntensity: 1.12,
+  moonEl: 25, moonAz: -38, moonIntensity: 0.12,
+  zenith: [0.235, 0.150, 0.395], horizon: [1.00, 0.520, 0.245],
+  glow: [1.0, 0.44, 0.17],
+  lightColor: [1.0, 0.595, 0.280], lightIntensity: 2.80,
+  seaDeep: [0.046, 0.082, 0.183], seaCrest: [0.158, 0.145, 0.255],
+  cloudShadow: [0.395, 0.235, 0.375], cloudLit: [1.0, 0.625, 0.375],
+  cloudCover: 0.745, cloudAlpha: 0.62,
+  fog: [0.845, 0.495, 0.345],
+  foam: [0.985, 0.800, 0.610],
+  night: 0.0, warmth: 1.0,
+};
+const NIGHT = {
+  sunEl: -28, sunAz: 7, sunIntensity: 0.0,
+  moonEl: 32, moonAz: -38, moonIntensity: 0.85,
+  zenith: [0.014, 0.024, 0.052], horizon: [0.048, 0.082, 0.148],
+  glow: [0.30, 0.38, 0.62],
+  lightColor: [0.735, 0.805, 1.0], lightIntensity: 1.02,
+  seaDeep: [0.005, 0.017, 0.046], seaCrest: [0.024, 0.045, 0.088],
+  cloudShadow: [0.052, 0.072, 0.125], cloudLit: [0.285, 0.340, 0.480],
+  cloudCover: 0.760, cloudAlpha: 0.50,
+  fog: [0.035, 0.056, 0.095],
+  foam: [0.640, 0.700, 0.870],
+  night: 1.0, warmth: 0.0,
+};
+const KEYFRAMES = [DAY, SUNSET, NIGHT, DAY]; // wraps 2 -> 3 (day)
+
+function lerp(a, b, f) { return a + (b - a) * f; }
+function lerp3(A, B, f) { return [lerp(A[0], B[0], f), lerp(A[1], B[1], f), lerp(A[2], B[2], f)]; }
+function smStep(f) { return f * f * (3 - 2 * f); }
+function lerpParams(A, B, f) {
+  f = smStep(Math.min(Math.max(f, 0), 1));
+  return {
+    sunEl: lerp(A.sunEl, B.sunEl, f), sunAz: lerp(A.sunAz, B.sunAz, f), sunIntensity: lerp(A.sunIntensity, B.sunIntensity, f),
+    moonEl: lerp(A.moonEl, B.moonEl, f), moonAz: lerp(A.moonAz, B.moonAz, f), moonIntensity: lerp(A.moonIntensity, B.moonIntensity, f),
+    zenith: lerp3(A.zenith, B.zenith, f), horizon: lerp3(A.horizon, B.horizon, f), glow: lerp3(A.glow, B.glow, f),
+    lightColor: lerp3(A.lightColor, B.lightColor, f), lightIntensity: lerp(A.lightIntensity, B.lightIntensity, f),
+    seaDeep: lerp3(A.seaDeep, B.seaDeep, f), seaCrest: lerp3(A.seaCrest, B.seaCrest, f),
+    cloudShadow: lerp3(A.cloudShadow, B.cloudShadow, f), cloudLit: lerp3(A.cloudLit, B.cloudLit, f),
+    cloudCover: lerp(A.cloudCover, B.cloudCover, f), cloudAlpha: lerp(A.cloudAlpha, B.cloudAlpha, f),
+    fog: lerp3(A.fog, B.fog, f), foam: lerp3(A.foam, B.foam, f),
+    night: lerp(A.night, B.night, f), warmth: lerp(A.warmth, B.warmth, f),
+  };
+}
+function currentParams() {
+  const t = ((state.mode % 3) + 3) % 3;
+  const i = Math.floor(t);
+  return lerpParams(KEYFRAMES[i], KEYFRAMES[i + 1], t - i);
+}
+
+/* ──────────────── GLSL snippets ──────────────── */
+const GLSL_NOISE = `
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm3(vec2 p) {
+  float f = 0.0;
+  float a = 0.55;
+  for (int i = 0; i < 3; i++) {
+    f += a * noise2(p);
+    p = p * 2.07 + vec2(3.7, 1.9);
+    a *= 0.5;
+  }
+  return f;
+}
+float starHash(vec3 p) {
+  p = fract(p * vec3(443.897, 441.423, 437.719));
+  p += dot(p, p.yzx + 19.19);
+  return fract(p.x * p.y * p.z);
+}
+`;
+
+const GLSL_SKY_UNIFORMS = `
+uniform vec3  uZenith;
+uniform vec3  uHorizon;
+uniform vec3  uGlow;
+uniform vec3  uSunDir;
+uniform vec3  uSunColor;
+uniform float uSunIntensity;
+uniform vec3  uMoonDir;
+uniform vec3  uMoonColor;
+uniform float uMoonIntensity;
+uniform float uNight;
+uniform vec3  uCloudShadow;
+uniform vec3  uCloudLit;
+uniform float uCloudCover;
+uniform float uCloudAlpha;
+uniform vec2  uWindVec;
+uniform float uCloudTime;
+uniform float uCloudSpeed;
+uniform float uTime;
+`;
+
+const GLSL_SKY_FUNC = `
+vec3 skyColor(vec3 dir) {
+  float y = clamp(dir.y, 0.0, 1.0);
+  float t = pow(y, 0.58);
+  vec3 col = mix(uHorizon, uZenith, t);
+
+  // warm horizon band toward the sun
+  float warm = pow(1.0 - y, 3.5) * pow(max(dot(dir, uSunDir), 0.0), 2.2);
+  col += uGlow * warm * 0.75 * uSunIntensity;
+
+  // sun disc + glow
+  float sd = clamp(dot(dir, uSunDir), 0.0, 1.0);
+  float disc = smoothstep(0.9989, 0.99950, sd);
+  float glow = pow(sd, 300.0) * 2.6 + pow(sd, 18.0) * 0.40;
+  col += uSunColor * (disc * 3.6 + glow * 1.05) * uSunIntensity;
+
+  // moon glow + disc
+  float md = clamp(dot(dir, uMoonDir), 0.0, 1.0);
+  float mdisc = smoothstep(0.9988, 0.99955, md);
+  float mglow = pow(md, 200.0) * 0.55;
+  col += uMoonColor * (mdisc * 2.8 + mglow) * uMoonIntensity;
+
+  // stars (fade in at night)
+  float starFade = smoothstep(0.05, 0.30, dir.y) * uNight;
+  if (starFade > 0.003) {
+    vec3 sp = dir * 90.0;
+    float sh = starHash(floor(sp));
+    if (sh > 0.992) {
+      vec3 fp = fract(sp) - 0.5;
+      float sz = 0.055 + 0.11 * fract(sh * 37.31);
+      float d = length(fp);
+      float disc = exp(-(d * d) / (2.0 * sz * sz));
+      float tw = 0.62 + 0.38 * sin(uTime * 2.4 + sh * 71.0);
+      float bright = smoothstep(0.992, 0.9985, sh);
+      vec3 sc = mix(mix(vec3(1.0, 0.95, 0.88), vec3(0.78, 0.86, 1.00), fract(sh * 13.77)), vec3(1.0, 1.0, 1.0), 0.45);
+      col += sc * disc * bright * tw * starFade * 2.4;
+    }
+    vec3 sp2 = dir * 260.0;
+    float sh2 = starHash(floor(sp2) + vec3(17.13, 9.31, 4.77));
+    if (sh2 > 0.9962) {
+      vec3 fp2 = fract(sp2) - 0.5;
+      float d2 = length(fp2);
+      float disc2 = exp(-(d2 * d2) / (2.0 * 0.08 * 0.08));
+      float tw2 = 0.75 + 0.25 * sin(uTime * 3.6 + sh2 * 91.0);
+      col += vec3(0.85, 0.90, 1.0) * disc2 * starFade * tw2 * 0.85;
+    }
+  }
+
+  // drifting clouds (planar projection)
+  if (dir.y > 0.028) {
+    vec2 pp = dir.xz / (dir.y + 0.135) * 1.28;
+    pp -= uWindVec * uCloudTime * uCloudSpeed;
+    float c = fbm3(pp);
+    float cm = smoothstep(uCloudCover, uCloudCover + 0.20, c);
+    cm *= smoothstep(0.018, 0.16, dir.y);
+    float lit = clamp(dot(normalize(vec3(dir.x, dir.y * 1.9 + 0.38, dir.z)), uSunDir), 0.0, 1.0);
+    float moonlit = clamp(dot(normalize(vec3(dir.x, dir.y * 1.9 + 0.38, dir.z)), uMoonDir), 0.0, 1.0);
+    vec3 cloudCol = mix(uCloudShadow, uCloudLit, lit * 0.80 + 0.20);
+    vec3 moonCloud = mix(uCloudShadow, uMoonColor * 0.55, moonlit * 0.55);
+    cloudCol = mix(cloudCol, moonCloud, uNight * 0.85);
+    col = mix(col, cloudCol, cm * uCloudAlpha * 0.96);
+  }
+  return col;
+}
+`;
+
+/* ──────────────── shaders ──────────────── */
+const SKY_VERT = `#version 300 es
+layout(location=0) in vec2 aPos;
+out vec2 vNdc;
+void main() {
+  vNdc = aPos;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+const SKY_FRAG = `#version 300 es
+precision highp float;
+${GLSL_NOISE}
+${GLSL_SKY_UNIFORMS}
+${GLSL_SKY_FUNC}
+uniform vec3  uCamForward;
+uniform vec3  uCamRight;
+uniform vec3  uCamUp;
+uniform float uTanHalfFov;
+uniform float uAspect;
+uniform vec3  uFog;
+in vec2 vNdc;
+out vec4 fragColor;
+void main() {
+  vec3 dir = normalize(uCamForward
+    + uCamRight * (vNdc.x * uTanHalfFov * uAspect)
+    + uCamUp * (vNdc.y * uTanHalfFov));
+  vec3 col = skyColor(dir);
+  // blend into fog colour near the horizon
+  float fogBlend = pow(1.0 - clamp(dir.y, 0.0, 1.0), 5.0);
+  col = mix(col, uFog, fogBlend * 0.88);
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+const WATER_VERT = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uProj;
+uniform mat4 uView;
+uniform float uTime;
+uniform float uWindDir;
+uniform vec4 uWaves[7];
+uniform float uWaveAngle[7];
+out vec3 vWorldPos;
+out vec3 vNormal;
+out float vHeight;
+out float vSteep;
+void main() {
+  float x = aPos.x;
+  float z = aPos.z;
+  float y = 0.0;
+  float ax = 1.0, ay = 0.0, az = 0.0;
+  float bx = 0.0, by = 0.0, bz = 1.0;
+  float nDx = 0.0, nDz = 0.0;
+  for (int i = 0; i < 7; i++) {
+    float k = uWaves[i].x;
+    float omega = uWaves[i].y;
+    float Q = uWaves[i].z;
+    float A = uWaves[i].w;
+    float ang = uWindDir + uWaveAngle[i];
+    float dx = cos(ang);
+    float dz = sin(ang);
+    float phi = k * (dx * x + dz * z) - omega * uTime;
+    float s = sin(phi);
+    float c = cos(phi);
+    y += A * s;
+    x += Q * A * dx * c;
+    z += Q * A * dz * c;
+    float QAk = Q * A * k;
+    ax += -QAk * dx * dx * s;
+    ay += A * k * dx * c;
+    az += -QAk * dz * dx * s;
+    bx += -QAk * dx * dz * s;
+    by += A * k * dz * c;
+    bz += -QAk * dz * dz * s;
+    nDx += A * k * dx * c;
+    nDz += A * k * dz * c;
+  }
+  vec3 P = vec3(x, y, z);
+  vWorldPos = P;
+  vNormal = normalize(cross(vec3(bx, by, bz), vec3(ax, ay, az)));
+  vHeight = y;
+  vSteep = length(vec2(nDx, nDz));
+  gl_Position = uProj * uView * vec4(P, 1.0);
+}
+`;
+
+const WATER_FRAG = `#version 300 es
+precision highp float;
+${GLSL_NOISE}
+${GLSL_SKY_UNIFORMS}
+${GLSL_SKY_FUNC}
+uniform vec3  uCamPos;
+uniform float uTimeWave;
+uniform float uMaxAmp;
+uniform float uChopAmp;
+uniform float uFoamScale;
+uniform vec3  uLightDir;
+uniform vec3  uLightColor;
+uniform float uLightIntensity;
+uniform vec3  uSeaDeep;
+uniform vec3  uSeaCrest;
+uniform vec3  uFoamColor;
+uniform vec3  uFogColor;
+uniform float uFogNear;
+uniform float uFogFar;
+uniform float uWarmth;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in float vHeight;
+in float vSteep;
+out vec4 fragColor;
+void main() {
+  vec3 V = normalize(uCamPos - vWorldPos);
+  float dist = length(uCamPos - vWorldPos);
+
+  // micro-detail normal perturbation for sparkle
+  float wx = vWorldPos.x;
+  float wz = vWorldPos.z;
+  vec2 wOffset = vec2(uTimeWave * 0.55, uTimeWave * 0.38);
+  float e = 0.35;
+  float detailFade = 1.0 - smoothstep(30.0, 180.0, dist);
+  float nx = noise2(vec2(wx * 2.65 + e, wz * 2.65) + wOffset) - noise2(vec2(wx * 2.65 - e, wz * 2.65) + wOffset);
+  float nz = noise2(vec2(wx * 2.65, wz * 2.65 + e) + wOffset) - noise2(vec2(wx * 2.65, wz * 2.65 - e) + wOffset);
+  float fine1 = noise2(vec2(wx * 4.2 * 0.8, wz * 4.2 * 0.8) + vec2(-uTimeWave * 0.8, uTimeWave * 0.66));
+  float fine2 = noise2(vec2(wx * 8.0, wz * 8.0) + vec2(uTimeWave * 1.05, -uTimeWave * 0.75));
+  fine1 *= detailFade; fine2 *= detailFade; nx *= mix(0.75, 1.0, detailFade); nz *= mix(0.75, 1.0, detailFade);
+  vec3 N = normalize(vec3(
+    vNormal.x + (nx * 0.42 + fine1 * 0.055 + fine2 * 0.028) * uChopAmp,
+    vNormal.y,
+    vNormal.z + (nz * 0.42 + fine1 * 0.045 + fine2 * 0.032) * uChopAmp
+  ));
+
+  float crest = clamp((vHeight / max(uMaxAmp, 0.001)) * 0.78 + 0.42, 0.0, 1.0);
+  vec3 base = mix(uSeaDeep, uSeaCrest, pow(crest, 1.22) * 0.92);
+  float sunFace = max(dot(N, uLightDir), 0.0);
+  base += uLightColor * sunFace * 0.055;
+
+  // fresnel reflection of the shared sky
+  float cosView = max(dot(N, V), 0.0);
+  float fres = 0.032 + 0.968 * pow(1.0 - cosView, 5.0);
+  vec3 R = reflect(-V, N);
+  vec3 skyRef = skyColor(R);
+  vec3 col = mix(base, skyRef, fres * 0.94);
+
+  // sparkling specular (hard glint) + wide path glow
+  vec3 H = normalize(V + uLightDir);
+  float ndh = max(dot(N, H), 0.0);
+  float spec = pow(ndh, 300.0);
+  float glint = pow(ndh, 700.0);
+  col += uLightColor * (spec * 0.72 + glint * 1.15) * uLightIntensity;
+  float path = pow(max(dot(R, uLightDir), 0.0), 18.0) * uLightIntensity;
+  col += uLightColor * path * 0.30;
+
+  // foam — wind-combed streaks
+  float wdAng = atan(uWindVec.y, uWindVec.x);
+  vec2 wdir = vec2(cos(wdAng), sin(wdAng));
+  vec2 perp = vec2(-wdir.y, wdir.x);
+  float along = dot(vWorldPos.xz, wdir);
+  float across = dot(vWorldPos.xz, perp);
+  float fn = noise2(vec2(across * 0.62, along * 0.075) + vec2(0.0, uTimeWave * 0.46));
+  float fn2 = noise2(vec2(across * 1.55 + 5.0, along * 0.40) + vec2(uTimeWave * 0.32, 0.0)) * detailFade;
+  float steep01 = clamp(vSteep * 0.30, 0.0, 1.0);
+  float crestFoam = crest * 0.72 + steep01 * 0.58 + fn * 0.30 + fn2 * 0.14;
+  float foamAmt = smoothstep(0.78, 1.08, crestFoam * uFoamScale);
+  foamAmt = max(foamAmt, smoothstep(0.90, 1.30, fn * 0.72 * uFoamScale) * 0.35);
+  foamAmt *= 1.0 - uNight * 0.45;
+  vec3 foamC = uFoamColor * (0.82 + 0.38 * sunFace);
+  col = mix(col, foamC, foamAmt);
+
+  // distance fog (warm toward the light azimuth)
+  float fogAmt = smoothstep(uFogNear, uFogFar, dist);
+  vec3 fog = uFogColor;
+  float warm = pow(max(dot(normalize(vec3(vWorldPos.x - uCamPos.x, 0.0, vWorldPos.z - uCamPos.z)), normalize(vec3(uLightDir.x, 0.0, uLightDir.z))), 0.0), 5.0) * uWarmth;
+  fog = mix(fog, uGlow * 1.18, warm * 0.66);
+  col = mix(col, fog, fogAmt);
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+/* ──────────────── WebGL setup ──────────────── */
+const canvas = document.getElementById('gl');
+let gl;
+try {
+  gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+} catch (e) { gl = null; }
+if (!gl) {
+  const err = document.getElementById('err');
+  err.style.display = 'block';
+  err.textContent = 'This ocean needs WebGL2, which your browser or GPU did not provide.';
+  throw new Error('WebGL2 unavailable');
+}
+gl.disable(gl.CULL_FACE);
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error('Shader compile failed:\n' + gl.getShaderInfoLog(s) + '\n---\n' + src);
+  }
+  return s;
+}
+function createProgram(vsSrc, fsSrc, attribs) {
+  const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+  const p = gl.createProgram();
+  for (const [loc, name] of attribs || []) gl.bindAttribLocation(p, loc, name);
+  gl.attachShader(p, vs); gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error('Program link failed: ' + gl.getProgramInfoLog(p));
+  }
+  gl.deleteShader(vs); gl.deleteShader(fs);
+  const uni = {};
+  const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < count; i++) {
+    const info = gl.getActiveUniform(p, i);
+    const name = info.name.replace(/\[\d+\]$/, '');
+    uni[name] = gl.getUniformLocation(p, info.name);
+  }
+  return { prog: p, uni: uni };
+}
+
+let skyProg, waterProg;
+try {
+  skyProg = createProgram(SKY_VERT, SKY_FRAG, [[0, 'aPos']]);
+  waterProg = createProgram(WATER_VERT, WATER_FRAG, [[0, 'aPos']]);
+} catch (e) {
+  const err = document.getElementById('err');
+  err.style.display = 'block';
+  err.textContent = 'Unable to build the ocean shaders: ';
+  throw e;
+}
+
+/* ──────────────── ocean geometry ──────────────── */
+const SEG = 300;
+const VS_PER_AX = SEG + 1;
+const SIZE = 1000;
+const verts = new Float32Array(VS_PER_AX * VS_PER_AX * 3);
+for (let j = 0; j < VS_PER_AX; j++) {
+  for (let i = 0; i < VS_PER_AX; i++) {
+    const k = (j * VS_PER_AX + i) * 3;
+    verts[k] = (i / SEG - 0.5) * SIZE;
+    verts[k + 1] = 0;
+    verts[k + 2] = (j / SEG - 0.5) * SIZE;
+  }
+}
+const indices = new Uint32Array(SEG * SEG * 2 * 3);
+let ip = 0;
+for (let j = 0; j < SEG; j++) {
+  for (let i = 0; i < SEG; i++) {
+    const a = j * VS_PER_AX + i;
+    const b = a + 1;
+    const c = (j + 1) * VS_PER_AX + i;
+    const dd = c + 1;
+    indices[ip++] = a; indices[ip++] = c; indices[ip++] = b;
+    indices[ip++] = b; indices[ip++] = c; indices[ip++] = dd;
+  }
+}
+
+const oceanVAO = gl.createVertexArray();
+{
+  const vbo = gl.createBuffer();
+  gl.bindVertexArray(oceanVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  const ibo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+}
+
+/* sky fullscreen triangle — ndc attribute per vertex */
+const skyVAO = gl.createVertexArray();
+{
+  const vbo = gl.createBuffer();
+  gl.bindVertexArray(skyVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  // (clip-pos.xy, ndc.xy) per vertex — 3 vertices, w=1 → NDC == barycentric
+  const data = new Float32Array([
+    -1, -1,
+     3, -1,
+    -1,  3,
+  ]);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+  gl.bindVertexArray(null);
+}
+
+/* ──────────────── camera / matrices ──────────────── */
+const cam = {
+  yaw: 0.0, pitch: 0.085, fov: 62,
+  pos: [0, 8.5, 0],
+  vyaw: 0, vpitch: 0,
+};
+
+function perspective(fovDeg, aspect, near, far) {
+  const f = 1.0 / Math.tan((fovDeg * Math.PI / 180) / 2);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0,
+  ]);
+}
+function viewFromBasis(px, py, pz, r, u, f) {
+  const m = new Float32Array(16); // column-major
+  m[0] = r[0]; m[1] = u[0]; m[2] = -f[0]; m[3] = 0;
+  m[4] = r[1]; m[5] = u[1]; m[6] = -f[1]; m[7] = 0;
+  m[8] = r[2]; m[9] = u[2]; m[10] = -f[2]; m[11] = 0;
+  m[12] = -(r[0] * px + r[1] * py + r[2] * pz);
+  m[13] = -(u[0] * px + u[1] * py + u[2] * pz);
+  m[14] = f[0] * px + f[1] * py + f[2] * pz;
+  m[15] = 1;
+  return m;
+}
+
+/* ──────────────── HUD ──────────────── */
+const modeDotEl = document.getElementById('modeDot');
+const modeLabelEl = document.getElementById('modeLabel');
+const windSpeedEl = document.getElementById('windSpeed');
+const windDirEl = document.getElementById('windDir');
+const windArrowEl = document.getElementById('windArrow');
+const fpsEl = document.getElementById('fps');
+const MODE_NAMES = ['Daylight', 'Sunset', 'Moonlit Night'];
+const MODE_COLORS = ['#ffd87a', '#ff8a4a', '#9fc3ff'];
+
+/* ──────────────── input ──────────────── */
+const heldKeys = new Set();
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  canvas.classList.add('dragging');
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  cam.yaw -= dx * 0.0034;
+  cam.pitch += dy * 0.0030;
+  cam.pitch = Math.max(-0.55, Math.min(0.58, cam.pitch));
+  cam.vyaw = -dx * 0.0040 * 60;
+  cam.vpitch = dy * 0.0032 * 60;
+});
+function endDrag() { dragging = false; canvas.classList.remove('dragging'); }
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function setModeTarget(t) {
+  // keep the target in a bounded window around the current TARGET so T always
+  // advances by one step in the Day→Sunset→Night→Day cycle (easing the short way)
+  let target = t;
+  const cur = state.modeTarget;
+  while (target - cur > 1.5) target -= 3;
+  while (target - cur < -1.5) target += 3;
+  state.modeTarget = target;
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'Space') e.preventDefault();
+  if (!e.repeat) {
+    if (e.key === 't' || e.key === 'T') setModeTarget(state.modeTarget + 1);
+    else if (e.key === '1') setModeTarget(0);
+    else if (e.key === '2') setModeTarget(1);
+    else if (e.key === '3') setModeTarget(2);
+  }
+  heldKeys.add(e.code);
+});
+window.addEventListener('keyup', (e) => heldKeys.delete(e.code));
+window.addEventListener('blur', () => heldKeys.clear());
+
+/* ──────────────── adaptive resolution ──────────────── */
+const maxScale = Math.min(window.devicePixelRatio || 1, 1.75);
+let renderScale = maxScale;
+let framesSinceCheck = 0, frameAccum = 0;
+
+function resize() {
+  const cw = canvas.clientWidth || window.innerWidth;
+  const ch = canvas.clientHeight || window.innerHeight;
+  const s = Math.max(0.4, Math.min(maxScale, renderScale));
+  canvas.width = Math.max(2, Math.round(cw * s));
+  canvas.height = Math.max(2, Math.round(ch * s));
+}
+window.addEventListener('resize', resize);
+
+/* ──────────────── render ──────────────── */
+function draw() {
+  const cw = canvas.width, ch = canvas.height;
+  const aspect = cw / ch;
+
+  const yaw = cam.yaw, pitch = cam.pitch;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+  const fwd = [syaw * cp, sp, -cyaw * cp];
+  // screen right
+  let r = [ -fwd[2], 0, fwd[0] ];
+  {
+    const rl = Math.hypot(r[0], r[1], r[2]) || 1;
+    r = [r[0] / rl, r[1] / rl, r[2] / rl];
+  }
+  // screen up = right x fwd
+  const up = [
+    r[1] * fwd[2] - r[2] * fwd[1],
+    r[2] * fwd[0] - r[0] * fwd[2],
+    r[0] * fwd[1] - r[1] * fwd[0],
+  ];
+  const s = cam.pos;
+  const view = viewFromBasis(s[0], s[1], s[2], r, up, fwd);
+  const proj = perspective(cam.fov, aspect, 0.4, 2400);
+
+  const m = currentParams();
+  const sunDir = dirFromElAz(m.sunEl, m.sunAz);
+  const moonDir = dirFromElAz(m.moonEl, m.moonAz);
+  const useSun = m.sunEl > 3.0;
+  const effectiveDir = useSun ? sunDir : moonDir;
+  const effectiveIntensity = m.lightIntensity;
+
+  gl.viewport(0, 0, cw, ch);
+  gl.clearColor(m.horizon[0], m.horizon[1], m.horizon[2], 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  /* ---- sky ---- */
+  gl.useProgram(skyProg.prog);
+  const su = skyProg.uni;
+  gl.uniform3fv(su.uCamForward, fwd);
+  gl.uniform3fv(su.uCamRight, r);
+  gl.uniform3fv(su.uCamUp, up);
+  gl.uniform1f(su.uTanHalfFov, Math.tan(cam.fov * Math.PI / 360));
+  gl.uniform1f(su.uAspect, aspect);
+  gl.uniform3fv(su.uZenith, m.zenith);
+  gl.uniform3fv(su.uHorizon, m.horizon);
+  gl.uniform3fv(su.uGlow, m.glow);
+  gl.uniform3fv(su.uFog, m.fog);
+  gl.uniform3fv(su.uSunDir, sunDir);
+  gl.uniform3fv(su.uSunColor, m.lightColor);
+  gl.uniform1f(su.uSunIntensity, m.sunIntensity);
+  gl.uniform3fv(su.uMoonDir, moonDir);
+  gl.uniform3fv(su.uMoonColor, m.lightColor);
+  gl.uniform1f(su.uMoonIntensity, m.moonIntensity);
+  gl.uniform1f(su.uNight, m.night);
+  gl.uniform3fv(su.uCloudShadow, m.cloudShadow);
+  gl.uniform3fv(su.uCloudLit, m.cloudLit);
+  gl.uniform1f(su.uCloudCover, m.cloudCover);
+  gl.uniform1f(su.uCloudAlpha, m.cloudAlpha);
+  gl.uniform2fv(su.uWindVec, [Math.cos(state.windDir), Math.sin(state.windDir)]);
+  gl.uniform1f(su.uCloudSpeed, 0.030 + state.windSpeed * 0.0036);
+  gl.uniform1f(su.uCloudTime, state.time);
+  gl.uniform1f(su.uTime, state.time);
+  gl.bindVertexArray(skyVAO);
+  gl.disable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.depthMask(true);
+  gl.enable(gl.DEPTH_TEST);
+
+  /* ---- ocean ---- */
+  const wu = waterProg.uni;
+  const amps = new Float32Array(7 * 4);
+  const angArr = new Float32Array(7);
+  let sumAmp = 0;
+  for (let i = 0; i < waves.length; i++) {
+    const w = waves[i];
+    const amp = windAmp(w);
+    sumAmp += amp;
+    amps[i * 4] = w.k;
+    amps[i * 4 + 1] = w.omega;
+    amps[i * 4 + 2] = w.q;
+    amps[i * 4 + 3] = amp;
+    angArr[i] = w.angle;
+  }
+  gl.useProgram(waterProg.prog);
+  gl.uniform1f(wu.uTime, state.time);
+  gl.uniform1f(wu.uWindDir, state.windDir);
+  gl.uniform4fv(wu.uWaves, amps);
+  gl.uniform1fv(wu.uWaveAngle, angArr);
+  gl.uniformMatrix4fv(wu.uProj, false, proj);
+  gl.uniformMatrix4fv(wu.uView, false, view);
+
+  gl.uniform3fv(wu.uZenith, m.zenith);
+  gl.uniform3fv(wu.uHorizon, m.horizon);
+  gl.uniform3fv(wu.uGlow, m.glow);
+  gl.uniform3fv(wu.uSunDir, sunDir);
+  gl.uniform3fv(wu.uSunColor, m.lightColor);
+  gl.uniform1f(wu.uSunIntensity, m.sunIntensity);
+  gl.uniform3fv(wu.uMoonDir, moonDir);
+  gl.uniform3fv(wu.uMoonColor, m.lightColor);
+  gl.uniform1f(wu.uMoonIntensity, m.moonIntensity);
+  gl.uniform1f(wu.uNight, m.night);
+  gl.uniform3fv(wu.uCloudShadow, m.cloudShadow);
+  gl.uniform3fv(wu.uCloudLit, m.cloudLit);
+  gl.uniform1f(wu.uCloudCover, m.cloudCover);
+  gl.uniform1f(wu.uCloudAlpha, m.cloudAlpha);
+  gl.uniform2fv(wu.uWindVec, [Math.cos(state.windDir), Math.sin(state.windDir)]);
+  gl.uniform1f(wu.uCloudSpeed, 0.030 + state.windSpeed * 0.0036);
+  gl.uniform1f(wu.uCloudTime, state.time);
+  gl.uniform1f(wu.uTime, state.time);
+
+  // water-specific
+  gl.uniform3fv(wu.uCamPos, s);
+  gl.uniform1f(wu.uTimeWave, state.time);
+  gl.uniform1f(wu.uMaxAmp, sumAmp);
+  gl.uniform1f(wu.uChopAmp, 0.26 + state.windSpeed * 0.018);
+  gl.uniform1f(wu.uFoamScale, 0.34 + Math.min(state.windSpeed / 26, 1.12));
+  gl.uniform3fv(wu.uLightDir, effectiveDir);
+  gl.uniform3fv(wu.uLightColor, m.lightColor);
+  gl.uniform1f(wu.uLightIntensity, effectiveIntensity);
+  gl.uniform3fv(wu.uSeaDeep, m.seaDeep);
+  gl.uniform3fv(wu.uSeaCrest, m.seaCrest);
+  gl.uniform3fv(wu.uFoamColor, m.foam);
+  gl.uniform3fv(wu.uFogColor, m.fog);
+  gl.uniform1f(wu.uFogNear, m.night > 0.5 ? 120 : 165);
+  gl.uniform1f(wu.uFogFar, m.night > 0.5 ? 380 : 480);
+  gl.uniform1f(wu.uWarmth, m.warmth);
+
+  gl.bindVertexArray(oceanVAO);
+  gl.enable(gl.DEPTH_TEST);
+  gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+}
+
+/* ──────────────── HUD ──────────────── */
+function updateHUD() {
+  const t = ((state.mode % 3) + 3) % 3;
+  const modeIdx = Math.round(t) % 3;
+  const col = MODE_COLORS[modeIdx];
+  modeDotEl.style.background = col;
+  modeDotEl.style.color = col;
+  modeLabelEl.textContent = MODE_NAMES[modeIdx];
+  windSpeedEl.textContent = Math.round(state.windSpeed);
+  const deg = ((Math.round(state.windDir * 180 / Math.PI) % 360) + 360) % 360;
+  windDirEl.textContent = deg.toString().padStart(3, '0') + '°';
+  // arrow shows travel direction on screen (up = away from viewer)
+  const dirX = Math.cos(state.windDir), dirZ = Math.sin(state.windDir);
+  const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
+  const screenUp = dirX * sy - dirZ * cy;   // away from viewer
+  const screenRight = dirX * cy + dirZ * sy;
+  const theta = Math.atan2(screenRight, screenUp);
+  windArrowEl.style.transform = 'rotate(' + (theta * 180 / Math.PI + 90).toFixed(1) + 'deg)';
+}
+let fpsAccum = 0, fpsCount = 0;
+function updateFPS(dt) {
+  fpsAccum += dt; fpsCount++;
+  if (fpsAccum > 0.5) {
+    fpsEl.textContent = Math.round(fpsCount / fpsAccum) + ' FPS';
+    fpsAccum = 0; fpsCount = 0;
+  }
+}
+
+/* ──────────────── main loop ──────────────── */
+let lastT = performance.now();
+let hudTick = 0;
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  let dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+  if (dt <= 0) dt = 0.0001;
+
+  // time of day easing
+  const diff = state.modeTarget - state.mode;
+  if (Math.abs(diff) > 0.0005) {
+    state.mode += diff * (1 - Math.exp(-dt * 3.0));
+    if (Math.abs(state.modeTarget - state.mode) < 0.002) state.mode = state.modeTarget;
+  }
+
+  // physics
+  if (state.autoplay) state.time += dt;
+
+  // held-key wind control
+  const turn = d(55) * dt;
+  if (heldKeys.has('ArrowLeft')) state.windDir -= turn;
+  if (heldKeys.has('ArrowRight')) state.windDir += turn;
+  const up = heldKeys.has('ArrowUp') ? 1 : 0;
+  const dn = heldKeys.has('ArrowDown') ? 1 : 0;
+  state.windSpeed = Math.max(0, Math.min(50, state.windSpeed + (up - dn) * 7.2 * dt));
+
+  // drag inertia (when not dragging)
+  if (!dragging) {
+    if (Math.abs(cam.vyaw) > 1e-6 || Math.abs(cam.vpitch) > 1e-6) {
+      cam.yaw += cam.vyaw * dt;
+      cam.pitch += cam.vpitch * dt;
+      cam.pitch = Math.max(-0.55, Math.min(0.58, cam.pitch));
+      cam.vyaw *= Math.exp(-dt * 5.2);
+      cam.vpitch *= Math.exp(-dt * 5.2);
+    }
+  }
+
+  // camera bob
+  const t = state.time;
+  cam.pos = [
+    Math.sin(t * 0.30) * 0.55,
+    8.5 + Math.sin(t * 0.42) * 0.45 + Math.sin(t * 0.90 + 1.2) * 0.16,
+    Math.cos(t * 0.26) * 0.55,
+  ];
+
+  draw();
+
+  hudTick++;
+  if (hudTick % 6 === 0) updateHUD();
+  updateFPS(dt);
+
+  // adaptive resolution (every ~0.6s)
+  framesSinceCheck++; frameAccum += dt;
+  if (framesSinceCheck >= 38) {
+    const avg = frameAccum / framesSinceCheck;
+    if (avg > 0.023 && renderScale > 0.5) renderScale = Math.max(0.5, renderScale - 0.16);
+    else if (avg < 0.014 && renderScale < maxScale) renderScale = Math.min(maxScale, renderScale + 0.10);
+    framesSinceCheck = 0; frameAccum = 0;
+    resize();
+  }
+}
+
+/* ──────────────── bench API ──────────────── */
+window.bench = {
+  setParams(p) {
+    if (!p) return this.getState();
+    if (typeof p.windSpeed === 'number') state.windSpeed = Math.max(0, Math.min(60, p.windSpeed));
+    if (typeof p.windDir === 'number') state.windDir = p.windDir;
+    if (typeof p.seed === 'number') {
+      state.seed = p.seed >>> 0;
+      waves = genWaves(state.seed);
+    }
+    return this.getState();
+  },
+  setTime(t) {
+    state.time = Number.isFinite(t) ? t : 0;
+    state.autoplay = false;
+    return state.time;
+  },
+  play() {
+    state.autoplay = true;
+    return this.getState();
+  },
+  heightAt(x, z) {
+    return heightAt(x, z);
+  },
+  getState() {
+    return {
+      seed: state.seed,
+      windSpeed: state.windSpeed,
+      windDir: state.windDir,
+      time: state.time,
+      autoplay: state.autoplay,
+      mode: state.mode,
+      modeTarget: state.modeTarget,
+    };
+  },
+};
+
+/* ──────────────── kick off ──────────────── */
+resize();
+updateHUD();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
