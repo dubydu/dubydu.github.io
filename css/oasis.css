@@ -202,7 +202,7 @@ body:has(.llms) { font-family: Ubuntu, "Ubuntu Sans", system-ui, -apple-system, 
 .llms .links a { color: #394867; margin-right: 1em; }
 /* a model's rating out of 10: a star and the score in a small label, bordered like the copy button */
 .llms .rating { display: inline-block; margin-left: .7em; padding: 0 .5em; font-size: .8rem; font-weight: 500; line-height: 1.6; color: #394867; border: 1px solid #d0d7de; border-radius: .3em; vertical-align: .12em; white-space: nowrap; }
-.llms .rating svg { width: .9em; height: .9em; margin-right: .3em; vertical-align: -.08em; fill: #e3a008; stroke: #e3a008; stroke-width: 1.5; stroke-linejoin: round; }
+.llms .rating svg { width: .9em; height: .9em; margin-right: .3em; vertical-align: -.08em; }
 /* the prompt: a code block like the ones in posts, with a copy button */
 .llms .code { margin-top: 2.5em; background: #f7f7f7; border-radius: .3em; }
 .llms .code .bar { display: flex; justify-content: space-between; align-items: center; padding: .7em 1em 0; font-weight: 600; }
